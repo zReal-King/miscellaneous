@@ -1,0 +1,1404 @@
+-- SNIPER BHOP (Made by Real King)
+local repo = "https://raw.githubusercontent.com/deividcomsono/Obsidian/main/"
+local Library = loadstring(game:HttpGet(repo .. "Library.lua"))()
+local ThemeManager = loadstring(game:HttpGet(repo .. "addons/ThemeManager.lua"))()
+local SaveManager = loadstring(game:HttpGet(repo .. "addons/SaveManager.lua"))()
+
+local Options = Library.Options
+local Toggles = Library.Toggles
+
+Library.ForceCheckbox = false
+Library.ShowToggleFrameInKeybinds = true
+
+local Players = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local Lighting = game:GetService("Lighting")
+local CollectionService = game:GetService("CollectionService")
+
+local LP = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+local Mouse = LP:GetMouse()
+
+workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+    if workspace.CurrentCamera then
+        Camera = workspace.CurrentCamera
+    end
+end)
+
+local function notify(title, desc, time)
+    Library:Notify({ Title = title, Description = desc, Time = time or 4 })
+end
+
+local function getChar()
+    local char = LP.Character
+    if not char then return nil end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not hum or hum.Health <= 0 then return nil end
+    return char
+end
+
+local function getRoot()
+    local char = getChar()
+    return char and char:FindFirstChild("HumanoidRootPart")
+end
+
+local ESP = {
+    Enabled = false,
+    Players = true,
+    Boxes = true,
+    Names = true,
+    Distance = true,
+    Health = true,
+    Tool = false,
+    Tracers = false,
+    FaceCamera = false,
+    TeamColor = true,
+    TeamMates = true,
+    Color = Color3.fromRGB(255, 255, 255),
+    ToolColor = Color3.fromRGB(220, 220, 220),
+    HealthColor = Color3.fromRGB(255, 255, 255),
+    Thickness = 2,
+    BoxSize = Vector3.new(4, 6, 0),
+    BoxShift = CFrame.new(0, -0.5, 0),
+    AttachShift = 1,
+    Objects = setmetatable({}, { __mode = "kv" }),
+}
+
+local espCam = workspace.CurrentCamera
+local espPlayers = game:GetService("Players")
+local espLocal = espPlayers.LocalPlayer
+
+local function Draw(kind, props)
+    local object = Drawing.new(kind)
+    for key, value in pairs(props or {}) do
+        object[key] = value
+    end
+    return object
+end
+
+function ESP:TeamOf(player)
+    return player and player.Team
+end
+
+function ESP:IsTeammate(player)
+    return self:TeamOf(player) == self:TeamOf(espLocal)
+end
+
+function ESP:PlayerOf(character)
+    return espPlayers:GetPlayerFromCharacter(character)
+end
+
+function ESP:ColorOf(object)
+    local player = self:PlayerOf(object)
+    if player and self.TeamColor and player.Team then
+        return player.Team.TeamColor.Color
+    end
+    return self.Color
+end
+
+function ESP:Toggle(state)
+    self.Enabled = state
+    if not state then
+        for _, box in pairs(self.Objects) do
+            if box.Type == "Box" then
+                if box.Temporary then
+                    box:Remove()
+                else
+                    for _, component in pairs(box.Components) do
+                        component.Visible = false
+                    end
+                end
+            end
+        end
+    end
+end
+
+function ESP:GetBox(object)
+    return self.Objects[object]
+end
+
+local boxBase = {}
+boxBase.__index = boxBase
+
+function boxBase:Remove()
+    ESP.Objects[self.Object] = nil
+    for index, component in pairs(self.Components) do
+        component.Visible = false
+        component:Remove()
+        self.Components[index] = nil
+    end
+end
+
+function boxBase:Update()
+    if not self.PrimaryPart then
+        return self:Remove()
+    end
+
+    if not ESP.Enabled then
+        for _, component in pairs(self.Components) do
+            component.Visible = false
+        end
+        return
+    end
+
+    local color = self.Color or ESP:ColorOf(self.Object) or ESP.Color
+
+    local allow = true
+    if self.Player and not ESP.TeamMates and ESP:IsTeammate(self.Player) then
+        allow = false
+    end
+    if self.Player and not ESP.Players then
+        allow = false
+    end
+    if not workspace:IsAncestorOf(self.PrimaryPart) then
+        allow = false
+    end
+
+    if not allow then
+        for _, component in pairs(self.Components) do
+            component.Visible = false
+        end
+        return
+    end
+
+    local cf = self.PrimaryPart.CFrame
+    if ESP.FaceCamera then
+        cf = CFrame.new(cf.Position, espCam.CFrame.Position)
+    end
+
+    local size = self.Size
+    local points = {
+        TopLeft = cf * ESP.BoxShift * CFrame.new(size.X / 2, size.Y / 2, 0),
+        TopRight = cf * ESP.BoxShift * CFrame.new(-size.X / 2, size.Y / 2, 0),
+        BottomLeft = cf * ESP.BoxShift * CFrame.new(size.X / 2, -size.Y / 2, 0),
+        BottomRight = cf * ESP.BoxShift * CFrame.new(-size.X / 2, -size.Y / 2, 0),
+        TagPos = cf * ESP.BoxShift * CFrame.new(0, size.Y / 2, 0),
+        Torso = cf * ESP.BoxShift,
+    }
+
+    local worldToViewport = espCam.WorldToViewportPoint
+
+    if ESP.Boxes and self.Components.Quad then
+        local topLeft, visible1 = worldToViewport(espCam, points.TopLeft.Position)
+        local topRight, visible2 = worldToViewport(espCam, points.TopRight.Position)
+        local bottomLeft, visible3 = worldToViewport(espCam, points.BottomLeft.Position)
+        local bottomRight, visible4 = worldToViewport(espCam, points.BottomRight.Position)
+
+        if visible1 or visible2 or visible3 or visible4 then
+            self.Components.Quad.Visible = true
+            self.Components.Quad.PointA = Vector2.new(topRight.X, topRight.Y)
+            self.Components.Quad.PointB = Vector2.new(topLeft.X, topLeft.Y)
+            self.Components.Quad.PointC = Vector2.new(bottomLeft.X, bottomLeft.Y)
+            self.Components.Quad.PointD = Vector2.new(bottomRight.X, bottomRight.Y)
+            self.Components.Quad.Color = color
+        else
+            self.Components.Quad.Visible = false
+        end
+    elseif self.Components.Quad then
+        self.Components.Quad.Visible = false
+    end
+
+    local tagPos, tagVisible = worldToViewport(espCam, points.TagPos.Position)
+
+    if self.Components.Name then
+        if ESP.Names and tagVisible then
+            self.Components.Name.Visible = true
+            self.Components.Name.Position = Vector2.new(tagPos.X, tagPos.Y - 22)
+            self.Components.Name.Text = self.Name
+            self.Components.Name.Color = color
+        else
+            self.Components.Name.Visible = false
+        end
+    end
+
+    if self.Components.Distance then
+        if ESP.Distance and tagVisible then
+            self.Components.Distance.Visible = true
+            self.Components.Distance.Position = Vector2.new(tagPos.X, tagPos.Y + 22)
+            self.Components.Distance.Text = math.floor((espCam.CFrame.Position - cf.Position).Magnitude) .. "m"
+            self.Components.Distance.Color = color
+        else
+            self.Components.Distance.Visible = false
+        end
+    end
+
+    if self.Components.Health then
+        if self.Player and ESP.Health and tagVisible and self.Player.Character then
+            local hum = self.Player.Character:FindFirstChildOfClass("Humanoid")
+            if hum then
+                self.Components.Health.Visible = true
+                self.Components.Health.Position = Vector2.new(tagPos.X, tagPos.Y + 42)
+                self.Components.Health.Text = "[" .. math.floor(hum.Health + 0.5) .. "/" .. hum.MaxHealth .. "]"
+                self.Components.Health.Color = ESP.HealthColor
+            else
+                self.Components.Health.Visible = false
+            end
+        elseif self.Humanoid and ESP.Health and tagVisible then
+            self.Components.Health.Visible = true
+            self.Components.Health.Position = Vector2.new(tagPos.X, tagPos.Y + 42)
+            self.Components.Health.Text = "[" .. math.floor(self.Humanoid.Health + 0.5) .. "/" .. self.Humanoid.MaxHealth .. "]"
+            self.Components.Health.Color = ESP.HealthColor
+        else
+            self.Components.Health.Visible = false
+        end
+    end
+
+    if self.Components.Tool then
+        if self.Player and ESP.Tool and tagVisible and self.Player.Character then
+            local tool = self.Player.Character:FindFirstChildOfClass("Tool")
+            self.Components.Tool.Visible = true
+            self.Components.Tool.Position = Vector2.new(tagPos.X, tagPos.Y + 62)
+            self.Components.Tool.Text = tool and tool.Name or "None"
+            self.Components.Tool.Color = tool and ESP.ToolColor or Color3.new(1, 1, 1)
+        elseif self.Components.Tool then
+            self.Components.Tool.Visible = false
+        end
+    end
+
+    if self.Components.Tracer then
+        local torsoPos, torsoVisible = worldToViewport(espCam, points.Torso.Position)
+        if ESP.Tracers and torsoVisible then
+            self.Components.Tracer.Visible = true
+            self.Components.Tracer.From = Vector2.new(torsoPos.X, torsoPos.Y)
+            self.Components.Tracer.To = Vector2.new(espCam.ViewportSize.X / 2, espCam.ViewportSize.Y / ESP.AttachShift)
+            self.Components.Tracer.Color = color
+        else
+            self.Components.Tracer.Visible = false
+        end
+    end
+end
+
+function ESP:Add(object, options)
+    if not object.Parent then return end
+
+    local box = setmetatable({
+        Name = options.Name or object.Name,
+        Type = "Box",
+        Color = options.Color,
+        Size = options.Size or self.BoxSize,
+        Object = object,
+        Player = options.Player or espPlayers:GetPlayerFromCharacter(object),
+        Humanoid = object:FindFirstChildOfClass("Humanoid"),
+        PrimaryPart = options.PrimaryPart
+            or (object.ClassName == "Model" and (object.PrimaryPart or object:FindFirstChild("HumanoidRootPart") or object:FindFirstChildWhichIsA("BasePart")))
+            or (object:IsA("BasePart") and object),
+        Components = {},
+        IsEnabled = options.IsEnabled,
+        Temporary = options.Temporary,
+    }, boxBase)
+
+    local existing = self:GetBox(object)
+    if existing then
+        existing:Remove()
+    end
+
+    if not box.PrimaryPart then return end
+
+    box.Components.Quad = Draw("Quad", {
+        Thickness = self.Thickness,
+        Color = Color3.new(1, 1, 1),
+        Transparency = 1,
+        Filled = false,
+        Visible = self.Enabled and self.Boxes,
+    })
+    box.Components.Name = Draw("Text", {
+        Text = box.Name,
+        Color = box.Color,
+        Center = true,
+        Outline = true,
+        Size = 19,
+        Visible = self.Enabled and self.Names,
+    })
+    box.Components.Distance = Draw("Text", {
+        Color = box.Color,
+        Center = true,
+        Outline = true,
+        Size = 19,
+        Visible = self.Enabled and self.Distance,
+    })
+    box.Components.Tool = Draw("Text", {
+        Color = box.Color,
+        Center = true,
+        Outline = true,
+        Size = 19,
+        Visible = self.Enabled and self.Tool,
+    })
+    box.Components.Health = Draw("Text", {
+        Color = box.Color,
+        Center = true,
+        Outline = true,
+        Size = 19,
+        Visible = self.Enabled and self.Health,
+    })
+    box.Components.Tracer = Draw("Line", {
+        Thickness = ESP.Thickness,
+        Color = box.Color,
+        Transparency = 1,
+        Visible = self.Enabled and self.Tracers,
+    })
+
+    self.Objects[object] = box
+
+    object.AncestryChanged:Connect(function(_, parent)
+        if parent == nil then
+            box:Remove()
+        end
+    end)
+
+    if box.Humanoid then
+        box.Humanoid.Died:Connect(function()
+            box:Remove()
+        end)
+    end
+
+    return box
+end
+
+local function watchCharacter(character, player)
+    if not character:FindFirstChild("HumanoidRootPart") then
+        local connection
+        connection = character.ChildAdded:Connect(function(child)
+            if child.Name == "HumanoidRootPart" then
+                connection:Disconnect()
+                ESP:Add(character, { Name = player.Name, Player = player, PrimaryPart = child })
+            end
+        end)
+        return
+    end
+
+    ESP:Add(character, { Name = player.Name, Player = player, PrimaryPart = character.HumanoidRootPart })
+end
+
+local function watchPlayer(player)
+    player.CharacterAdded:Connect(function(character)
+        watchCharacter(character, player)
+    end)
+    if player.Character then
+        watchCharacter(player.Character, player)
+    end
+end
+
+for _, player in ipairs(Players:GetPlayers()) do
+    if player ~= LP then
+        watchPlayer(player)
+    end
+end
+
+Players.PlayerAdded:Connect(function(player)
+    if player ~= LP then
+        watchPlayer(player)
+    end
+end)
+
+RunService.RenderStepped:Connect(function()
+    espCam = workspace.CurrentCamera
+    for _, box in pairs(ESP.Objects) do
+        if box.Update then
+            pcall(box.Update, box)
+        end
+    end
+end)
+
+local Window = Library:CreateWindow({
+    Title = "SNIPER BHOP",
+    Footer = "version 1.0.0a",
+    Icon = "crown",
+    NotifySide = "Right",
+    ShowCustomCursor = false,
+})
+
+local Tabs = {
+    Combat = Window:AddTab("Combat", "crosshair"),
+    Visuals = Window:AddTab("Visuals", "eye"),
+    Misc = Window:AddTab("Misc", "settings"),
+    ["UI Settings"] = Window:AddTab("UI Settings", "wrench"),
+    Credits = Window:AddTab("Credits", "info"),
+}
+
+local overlay = Instance.new("ScreenGui")
+overlay.Name = "kbOverlay"
+overlay.ResetOnSpawn = false
+overlay.IgnoreGuiInset = true
+overlay.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+local okParent = pcall(function()
+    overlay.Parent = game:GetService("CoreGui")
+end)
+if not okParent or not overlay.Parent then
+    overlay.Parent = LP:WaitForChild("PlayerGui")
+end
+
+local botCache = {}
+
+local visualBox = Tabs.Visuals:AddGroupbox({ Side = "Left", Name = "Player overlay", IconName = "eye" })
+
+local function setESP(field, value)
+    pcall(function()
+        ESP[field] = value
+    end)
+end
+
+visualBox:AddToggle("EspEnabled", {
+    Text = "Enable",
+    Default = false,
+    Callback = function(state)
+        ESP:Toggle(state)
+    end,
+})
+
+visualBox:AddToggle("EspPlayers", {
+    Text = "Include players",
+    Default = true,
+    Callback = function(state) setESP("Players", state) end,
+})
+
+visualBox:AddToggle("EspBots", {
+    Text = "Include bots",
+    Default = true,
+    Callback = function(state)
+        if state then return end
+        for _, model in ipairs(botCache) do
+            local box = ESP:GetBox(model)
+            if box then box:Remove() end
+        end
+    end,
+})
+
+visualBox:AddToggle("EspBoxes", {
+    Text = "Boxes",
+    Default = true,
+    Callback = function(state) setESP("Boxes", state) end,
+})
+
+visualBox:AddToggle("EspNames", {
+    Text = "Names",
+    Default = true,
+    Callback = function(state) setESP("Names", state) end,
+})
+
+visualBox:AddToggle("EspDistance", {
+    Text = "Distance",
+    Default = true,
+    Callback = function(state) setESP("Distance", state) end,
+})
+
+visualBox:AddToggle("EspHealth", {
+    Text = "Health",
+    Default = true,
+    Callback = function(state) setESP("Health", state) end,
+})
+
+visualBox:AddToggle("EspTool", {
+    Text = "Weapon",
+    Default = true,
+    Callback = function(state) setESP("Tool", state) end,
+})
+
+visualBox:AddToggle("EspTracers", {
+    Text = "Tracers",
+    Default = false,
+    Callback = function(state) setESP("Tracers", state) end,
+})
+
+visualBox:AddToggle("EspFaceCamera", {
+    Text = "Face Camera",
+    Default = false,
+    Callback = function(state) setESP("FaceCamera", state) end,
+})
+
+visualBox:AddToggle("EspTeamColor", {
+    Text = "Team color",
+    Default = true,
+    Callback = function(state) setESP("TeamColor", state) end,
+})
+
+visualBox:AddToggle("EspTeamMates", {
+    Text = "Show teammates",
+    Default = true,
+    Callback = function(state) setESP("TeamMates", state) end,
+})
+
+local espStyle = Tabs.Visuals:AddGroupbox({ Side = "Right", Name = "Style", IconName = "palette" })
+
+espStyle:AddLabel("Box"):AddColorPicker("EspColor", {
+    Default = Color3.fromRGB(255, 255, 255),
+    Title = "Box color",
+    Callback = function(value) setESP("Color", value) end,
+})
+
+espStyle:AddLabel("Health"):AddColorPicker("EspHealthColor", {
+    Default = Color3.fromRGB(255, 255, 255),
+    Title = "Health color",
+    Callback = function(value) setESP("HealthColor", value) end,
+})
+
+espStyle:AddLabel("Weapon"):AddColorPicker("EspToolColor", {
+    Default = Color3.fromRGB(220, 220, 220),
+    Title = "Weapon color",
+    Callback = function(value) setESP("ToolColor", value) end,
+})
+
+espStyle:AddSlider("EspThickness", {
+    Text = "Thickness",
+    Default = 2,
+    Min = 1,
+    Max = 6,
+    Rounding = 0,
+    Callback = function(value) setESP("Thickness", value) end,
+})
+
+espStyle:AddSlider("EspBoxWidth", {
+    Text = "Box width",
+    Default = 4,
+    Min = 2,
+    Max = 12,
+    Rounding = 0,
+    Callback = function(value)
+        ESP.BoxSize = Vector3.new(value, ESP.BoxSize.Y, 0)
+        for _, box in pairs(ESP.Objects) do
+            box.Size = Vector3.new(value, box.Size.Y, 0)
+        end
+    end,
+})
+
+espStyle:AddSlider("EspBoxHeight", {
+    Text = "Box height",
+    Default = 6,
+    Min = 3,
+    Max = 14,
+    Rounding = 0,
+    Callback = function(value)
+        ESP.BoxSize = Vector3.new(ESP.BoxSize.X, value, 0)
+        for _, box in pairs(ESP.Objects) do
+            box.Size = Vector3.new(box.Size.X, value, 0)
+        end
+    end,
+})
+
+espStyle:AddSlider("EspBoxOffset", {
+    Text = "Box offset",
+    Default = -0.5,
+    Min = -2,
+    Max = 2,
+    Rounding = 1,
+    Callback = function(value)
+        ESP.BoxShift = CFrame.new(0, value, 0)
+    end,
+})
+
+local chams = {}
+
+local function clearChams()
+    for model, highlight in pairs(chams) do
+        if highlight then
+            pcall(function() highlight:Destroy() end)
+        end
+        chams[model] = nil
+    end
+end
+
+local function syncChams()
+    if not Toggles.Chams.Value then
+        clearChams()
+        return
+    end
+
+    local alive = {}
+
+    local function handle(model, color)
+        local hum = model:FindFirstChildOfClass("Humanoid")
+        if not hum or hum.Health <= 0 then return end
+        alive[model] = true
+        local highlight = chams[model]
+        if not highlight or not highlight.Parent then
+            highlight = Instance.new("Highlight")
+            highlight.Name = "kbHL"
+            highlight.FillTransparency = 0.6
+            highlight.OutlineTransparency = 0.1
+            highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+            highlight.Parent = model
+            chams[model] = highlight
+        end
+        highlight.FillColor = color
+        highlight.OutlineColor = color
+        highlight.Enabled = true
+    end
+
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LP and player.Character then
+            if Toggles.ChamsTeam.Value or not (LP.Team and player.Team == LP.Team and not LP.Neutral) then
+                handle(player.Character, Options.ChamsColor.Value)
+            end
+        end
+    end
+
+    local folder = workspace:FindFirstChild("FFABots")
+    if folder then
+        for _, model in ipairs(folder:GetChildren()) do
+            if model:IsA("Model") then
+                handle(model, Options.ChamsBotColor.Value)
+            end
+        end
+    end
+
+    for model in pairs(chams) do
+        if not alive[model] then
+            local highlight = chams[model]
+            if highlight then pcall(function() highlight:Destroy() end) end
+            chams[model] = nil
+        end
+    end
+end
+
+local highlightBox = Tabs.Visuals:AddGroupbox({ Side = "Right", Name = "Highlights", IconName = "sparkles" })
+
+highlightBox:AddToggle("Chams", { Text = "Highlight players", Default = false })
+highlightBox:AddToggle("ChamsTeam", { Text = "Include teammates", Default = false })
+
+highlightBox:AddLabel("Player"):AddColorPicker("ChamsColor", {
+    Default = Color3.fromRGB(255, 80, 80),
+    Title = "Player highlight",
+})
+
+highlightBox:AddLabel("Bot"):AddColorPicker("ChamsBotColor", {
+    Default = Color3.fromRGB(255, 170, 60),
+    Title = "Bot highlight",
+})
+
+task.spawn(function()
+    while true do
+        task.wait(0.4)
+        pcall(syncChams)
+    end
+end)
+
+local function taggedBots()
+    local seen = {}
+    local list = {}
+
+    for _, tag in ipairs({ "FFABot", "TrainingDummy" }) do
+        for _, model in ipairs(CollectionService:GetTagged(tag)) do
+            local m = model:IsA("Model") and model or model:FindFirstAncestorOfClass("Model")
+            if m and not seen[m] and not Players:GetPlayerFromCharacter(m) then
+                seen[m] = true
+                list[#list + 1] = m
+            end
+        end
+    end
+
+    local folder = workspace:FindFirstChild("FFABots")
+    if folder then
+        for _, model in ipairs(folder:GetChildren()) do
+            if model:IsA("Model") and not seen[model] then
+                seen[model] = true
+                list[#list + 1] = model
+            end
+        end
+    end
+
+    return list
+end
+
+task.spawn(function()
+    while true do
+        task.wait(2)
+        pcall(function()
+            botCache = taggedBots()
+            if Toggles.EspBots.Value then
+                for _, model in ipairs(botCache) do
+                    if not ESP:GetBox(model) then
+                        ESP:Add(model, { Name = "bot" })
+                    end
+                end
+            end
+        end)
+    end
+end)
+
+local aimBox = Tabs.Combat:AddGroupbox({ Side = "Left", Name = "Aim", IconName = "crosshair" })
+
+aimBox:AddToggle("AimEnabled", { Text = "Enable aimbot", Default = false })
+
+aimBox:AddLabel("Key"):AddKeyPicker("AimKey", {
+    Default = "MB2",
+    Mode = "Hold",
+    Text = "Aim key",
+    NoUI = false,
+})
+
+aimBox:AddDropdown("AimMode", {
+    Values = { "Distance", "Crosshair" },
+    Default = "Distance",
+    Text = "Target mode",
+})
+
+aimBox:AddDropdown("AimPart", {
+    Values = { "Head", "UpperTorso", "LowerTorso", "HumanoidRootPart", "LeftUpperArm", "RightUpperArm", "Random" },
+    Default = "Head",
+    Text = "Hit part",
+})
+
+aimBox:AddSlider("AimFov", {
+    Text = "Crosshair radius",
+    Default = 900,
+    Min = 20,
+    Max = 900,
+    Rounding = 0,
+    Suffix = "px",
+})
+
+aimBox:AddSlider("AimSmooth", {
+    Text = "Smoothing",
+    Default = 0,
+    Min = 0,
+    Max = 100,
+    Rounding = 0,
+    Suffix = "%",
+})
+
+aimBox:AddSlider("AimPrediction", {
+    Text = "Prediction",
+    Default = 0,
+    Min = 0,
+    Max = 0.5,
+    Rounding = 2,
+    Suffix = "s",
+})
+
+aimBox:AddToggle("AimSticky", { Text = "Sticky target", Default = true })
+aimBox:AddToggle("TeamCheck", { Text = "Ignore teammates", Default = true })
+aimBox:AddToggle("TeamAttrCheck", { Text = "Ignore by team attribute", Default = false })
+aimBox:AddToggle("WallCheck", { Text = "Wall check", Default = true })
+aimBox:AddToggle("IgnoreForceField", { Text = "Ignore forcefield", Default = true })
+aimBox:AddToggle("AimBots", { Text = "Include bots", Default = true })
+
+local fireBox = Tabs.Combat:AddGroupbox({ Side = "Right", Name = "Firing", IconName = "flame" })
+
+fireBox:AddToggle("TriggerBot", { Text = "Trigger bot", Default = false })
+
+fireBox:AddSlider("TriggerDelay", {
+    Text = "Trigger delay",
+    Default = 0.16,
+    Min = 0.08,
+    Max = 0.6,
+    Rounding = 2,
+    Suffix = "s",
+})
+
+fireBox:AddToggle("TriggerHumanize", { Text = "Randomize delay", Default = true })
+
+local autoPlayReadyAt = 0
+
+fireBox:AddToggle("AutoPlay", {
+    Text = "Auto play",
+    Default = false,
+    Callback = function(state)
+        autoPlayReadyAt = state and (os.clock() + (Options.AutoPlayDelay.Value or 0)) or 0
+    end,
+})
+
+fireBox:AddSlider("AutoPlayDelay", {
+    Text = "Start delay",
+    Default = 0.6,
+    Min = 0,
+    Max = 3,
+    Rounding = 1,
+    Suffix = "s",
+})
+
+local aimRay = RaycastParams.new()
+aimRay.FilterType = Enum.RaycastFilterType.Exclude
+aimRay.IgnoreWater = true
+
+local function filterList()
+    local list = { LP.Character, Camera }
+    local ragdolls = workspace:FindFirstChild("VFXRagdolls")
+    if ragdolls then
+        list[#list + 1] = ragdolls
+    end
+    return list
+end
+
+local function isVisible(character, part)
+    aimRay.FilterDescendantsInstances = filterList()
+    local origin = Camera.CFrame.Position
+    local result = workspace:Raycast(origin, part.Position - origin, aimRay)
+    if not result then return true end
+    return result.Instance:IsDescendantOf(character)
+end
+
+local function partFor(character)
+    local want = Options.AimPart.Value
+    if want == "Random" then
+        local pool = { "Head", "UpperTorso", "HumanoidRootPart", "LeftUpperArm", "RightUpperArm" }
+        want = pool[math.random(1, #pool)]
+    end
+    return character:FindFirstChild(want)
+        or character:FindFirstChild("UpperTorso")
+        or character:FindFirstChild("Head")
+        or character:FindFirstChild("HumanoidRootPart")
+end
+
+local function targetList()
+    local list = {}
+
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LP and player.Character then
+            list[#list + 1] = { character = player.Character, player = player }
+        end
+    end
+
+    if Toggles.AimBots.Value then
+        for _, model in ipairs(botCache) do
+            list[#list + 1] = { character = model }
+        end
+    end
+
+    return list
+end
+
+local function validTarget(entry)
+    local character = entry.character
+    if not character or not character.Parent then return nil end
+
+    local hum = character:FindFirstChildOfClass("Humanoid")
+    if not hum or hum.Health <= 0 then return nil end
+    if character:GetAttribute("InMatch") == false then return nil end
+
+    if Toggles.IgnoreForceField.Value and character:FindFirstChild("ForceField") then
+        return nil
+    end
+
+    if entry.player then
+        if Toggles.TeamCheck.Value and LP.Team and entry.player.Team == LP.Team and not LP.Neutral then
+            return nil
+        end
+        if Toggles.TeamAttrCheck.Value and entry.player:GetAttribute("Team")
+            and entry.player:GetAttribute("Team") == LP:GetAttribute("Team") then
+            return nil
+        end
+    end
+
+    local part = partFor(character)
+    if not part then return nil end
+
+    if Toggles.WallCheck.Value and not isVisible(character, part) then
+        return nil
+    end
+
+    return { character = character, part = part, player = entry.player }
+end
+
+local function pickTarget()
+    local mode = Options.AimMode.Value
+    local center = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+    local mousePos = Vector2.new(Mouse.X, Mouse.Y)
+    local best, bestScore
+
+    for _, entry in ipairs(targetList()) do
+        local target = validTarget(entry)
+        if target then
+            local score
+
+            if mode == "Crosshair" then
+                local point, onScreen = Camera:WorldToViewportPoint(target.part.Position)
+                if onScreen then
+                    score = (Vector2.new(point.X, point.Y) - mousePos).Magnitude
+                    if score > Options.AimFov.Value then
+                        score = nil
+                    end
+                end
+            else
+                score = (Camera.CFrame.Position - target.part.Position).Magnitude
+            end
+
+            if score and (not bestScore or score < bestScore) then
+                best, bestScore = target, score
+            end
+        end
+    end
+
+    return best
+end
+
+local locked
+
+local function currentTarget()
+    if Toggles.AimSticky.Value and locked then
+        local still = validTarget({ character = locked.character, player = locked.player })
+        if still then
+            return still
+        end
+        locked = nil
+    end
+
+    local target = pickTarget()
+    if target then
+        locked = target
+    end
+    return target
+end
+
+local function aimPoint(target)
+    local part = target.part
+    local lead = Options.AimPrediction.Value
+    if lead <= 0 then return part.Position end
+
+    local ok, velocity = pcall(function()
+        return part.AssemblyLinearVelocity
+    end)
+    if ok and typeof(velocity) == "Vector3" then
+        return part.Position + velocity * lead
+    end
+    return part.Position
+end
+
+local function clickMouse()
+    if type(mouse1press) ~= "function" or type(mouse1release) ~= "function" then
+        return
+    end
+
+    pcall(function()
+        mouse1press()
+        mouse1release()
+    end)
+end
+
+local function enemyFromPart(part)
+    if not part then return nil end
+    local model = part:FindFirstAncestorOfClass("Model")
+    if not model then return nil end
+    local hum = model:FindFirstChildOfClass("Humanoid")
+    if not hum or hum.Health <= 0 then return nil end
+    if model:GetAttribute("InMatch") == false then return nil end
+
+    local player = Players:GetPlayerFromCharacter(model)
+    if player then
+        if player == LP then return nil end
+        if Toggles.TeamCheck.Value and LP.Team and player.Team == LP.Team and not LP.Neutral then
+            return nil
+        end
+    end
+
+    return { character = model, part = part, player = player }
+end
+
+local dot = Instance.new("Frame")
+dot.Name = "kbDot"
+dot.Size = UDim2.fromOffset(4, 4)
+dot.AnchorPoint = Vector2.new(0.5, 0.5)
+dot.Position = UDim2.new(0.5, 0, 0.5, 0)
+dot.BackgroundColor3 = Color3.new(1, 1, 1)
+dot.BorderSizePixel = 0
+dot.Visible = false
+dot.Parent = overlay
+
+local dotCorner = Instance.new("UICorner")
+dotCorner.CornerRadius = UDim.new(1, 0)
+dotCorner.Parent = dot
+
+local ringGui = Instance.new("Frame")
+ringGui.Name = "kbRing"
+ringGui.AnchorPoint = Vector2.new(0.5, 0.5)
+ringGui.Position = UDim2.new(0.5, 0, 0.5, 0)
+ringGui.BackgroundTransparency = 1
+ringGui.Visible = false
+ringGui.Parent = overlay
+
+local ringCorner = Instance.new("UICorner")
+ringCorner.CornerRadius = UDim.new(1, 0)
+ringCorner.Parent = ringGui
+
+local ringStroke = Instance.new("UIStroke")
+ringStroke.Thickness = 1.5
+ringStroke.Color = Color3.new(1, 1, 1)
+ringStroke.Transparency = 0.4
+ringStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+ringStroke.Parent = ringGui
+
+local crossBox = Tabs.Combat:AddGroupbox({ Side = "Right", Name = "Crosshair", IconName = "target" })
+
+crossBox:AddToggle("DotEnabled", {
+    Text = "Dot",
+    Default = false,
+    Callback = function(state) dot.Visible = state end,
+})
+
+crossBox:AddSlider("DotSize", {
+    Text = "Dot size",
+    Default = 4,
+    Min = 2,
+    Max = 12,
+    Rounding = 0,
+    Callback = function(value) dot.Size = UDim2.fromOffset(value, value) end,
+})
+
+crossBox:AddToggle("RingEnabled", { Text = "Aim ring", Default = false })
+
+task.spawn(function()
+    while true do
+        task.wait(0.2)
+        pcall(function()
+            dot.Visible = Toggles.DotEnabled.Value
+            ringGui.Visible = Toggles.RingEnabled.Value
+
+            if ringGui.Visible then
+                local size = Options.AimFov.Value
+                ringGui.Size = UDim2.fromOffset(size * 2, size * 2)
+            end
+        end)
+    end
+end)
+
+RunService.RenderStepped:Connect(function()
+    pcall(function()
+        local aiming = Options.AimKey:GetState()
+
+        if Toggles.AutoPlay.Value or (Toggles.AimEnabled.Value and aiming) then
+            local target = currentTarget()
+            if target then
+                local desired = CFrame.lookAt(Camera.CFrame.Position, aimPoint(target))
+                local alpha = 1 - math.clamp(Options.AimSmooth.Value / 100, 0, 0.98)
+                Camera.CFrame = Camera.CFrame:Lerp(desired, alpha)
+            end
+        elseif not aiming then
+            locked = nil
+        end
+    end)
+end)
+
+local lastTrigger = 0
+
+RunService.RenderStepped:Connect(function()
+    pcall(function()
+        local delay = Options.TriggerDelay.Value
+        if Toggles.TriggerHumanize.Value then
+            delay = delay * (0.8 + math.random() * 0.5)
+        end
+
+        if os.clock() - lastTrigger < delay then return end
+
+        if Toggles.AutoPlay.Value then
+            if os.clock() < autoPlayReadyAt then return end
+
+            local target = currentTarget()
+            if not target then return end
+
+            local point, onScreen = Camera:WorldToViewportPoint(target.part.Position)
+            local center = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+
+            if onScreen and (Vector2.new(point.X, point.Y) - center).Magnitude <= 30 then
+                lastTrigger = os.clock()
+                clickMouse()
+            end
+            return
+        end
+
+        if not Toggles.TriggerBot.Value then return end
+
+        local insideViewport = Mouse.X >= 0 and Mouse.Y >= 0
+            and Mouse.X <= Camera.ViewportSize.X and Mouse.Y <= Camera.ViewportSize.Y
+
+        if insideViewport then
+            local target = enemyFromPart(Mouse.Target)
+            if target then
+                lastTrigger = os.clock()
+                clickMouse()
+            end
+        end
+    end)
+end)
+
+local tracked = {}
+
+local function watchKills(character)
+    if tracked[character] then return end
+    tracked[character] = true
+
+    local hum = character:FindFirstChildOfClass("Humanoid")
+    if not hum then return end
+
+    hum.Died:Connect(function()
+        local player = Players:GetPlayerFromCharacter(character)
+        if player and player ~= LP then
+            if not (LP.Team and player.Team == LP.Team and not LP.Neutral) then
+                notify("Kill feed", player.Name .. " died", 2)
+            end
+        end
+    end)
+end
+
+Players.PlayerAdded:Connect(function(player)
+    player.CharacterAdded:Connect(watchKills)
+    if player.Character then
+        watchKills(player.Character)
+    end
+end)
+
+for _, player in ipairs(Players:GetPlayers()) do
+    player.CharacterAdded:Connect(watchKills)
+    if player.Character then
+        watchKills(player.Character)
+    end
+end
+
+local miscBox = Tabs.Misc:AddGroupbox({ Side = "Left", Name = "Camera & Light", IconName = "sun" })
+
+local savedLighting
+
+miscBox:AddSlider("CameraFov", {
+    Text = "Camera FOV",
+    Default = 70,
+    Min = 50,
+    Max = 120,
+    Rounding = 0,
+    Callback = function(value)
+        if Camera then
+            Camera.FieldOfView = value
+        end
+    end,
+})
+
+miscBox:AddToggle("FovLock", { Text = "Lock FOV", Default = false })
+
+
+miscBox:AddToggle("NoShake", {
+    Text = "No camera shake",
+    Default = false,
+    Callback = function(state)
+        if not state then return end
+        task.spawn(function()
+            while Toggles.NoShake.Value do
+                task.wait(0.5)
+                pcall(function()
+                    local cam = workspace.CurrentCamera
+                    if not cam then return end
+                    for _, object in ipairs(cam:GetChildren()) do
+                        if object.Name:lower():find("shake", 1, true) then
+                            object:Destroy()
+                        end
+                    end
+                end)
+            end
+        end)
+    end,
+})
+
+miscBox:AddToggle("Fullbright", {
+    Text = "Fullbright",
+    Default = false,
+    Callback = function(state)
+        if state then
+            if not savedLighting then
+                savedLighting = {
+                    ambient = Lighting.Ambient,
+                    outdoor = Lighting.OutdoorAmbient,
+                    brightness = Lighting.Brightness,
+                    clock = Lighting.ClockTime,
+                    fogEnd = Lighting.FogEnd,
+                    shadows = Lighting.GlobalShadows,
+                }
+            end
+            Lighting.Ambient = Color3.fromRGB(140, 140, 140)
+            Lighting.OutdoorAmbient = Color3.fromRGB(140, 140, 140)
+            Lighting.Brightness = 2
+            Lighting.ClockTime = 14
+            Lighting.FogEnd = 100000
+            Lighting.GlobalShadows = false
+        elseif savedLighting then
+            Lighting.Ambient = savedLighting.ambient
+            Lighting.OutdoorAmbient = savedLighting.outdoor
+            Lighting.Brightness = savedLighting.brightness
+            Lighting.ClockTime = savedLighting.clock
+            Lighting.FogEnd = savedLighting.fogEnd
+            Lighting.GlobalShadows = savedLighting.shadows
+            savedLighting = nil
+        end
+    end,
+})
+
+miscBox:AddButton({
+    Text = "Remove Fog",
+    Func = function()
+        pcall(function()
+            Lighting.FogEnd = 100000
+            for _, object in ipairs(Lighting:GetDescendants()) do
+                if object:IsA("Atmosphere") then
+                    object:Destroy()
+                end
+            end
+            notify("Lighting", "Fog removed.", 2)
+        end)
+    end,
+})
+
+local utilBox = Tabs.Misc:AddGroupbox({ Side = "Right", Name = "Utility", IconName = "tool" })
+
+utilBox:AddToggle("AutoRespawn", { Text = "Auto respawn", Default = false })
+
+task.spawn(function()
+    while true do
+        task.wait(0.15)
+        pcall(function()
+            if not Toggles.AutoRespawn.Value then return end
+
+            local char = LP.Character
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            if hum and hum.Health > 0 then return end
+
+            local roundShared = RS:FindFirstChild("RoundShared")
+            local remotes = roundShared and roundShared:FindFirstChild("Remotes")
+            local fastRespawn = remotes and remotes:FindFirstChild("FastRespawn")
+            if not fastRespawn then return end
+
+            fastRespawn:FireServer()
+        end)
+    end
+end)
+
+utilBox:AddButton({
+    Text = "Copy Job ID",
+    Func = function()
+        if setclipboard then
+            setclipboard(game.JobId)
+            notify("Server", "Job ID copied.", 2)
+        end
+    end,
+})
+
+utilBox:AddButton({
+    Text = "Copy Join Script",
+    Func = function()
+        if setclipboard then
+            setclipboard(([[
+local TeleportService = game:GetService("TeleportService")
+local Players = game:GetService("Players")
+TeleportService:TeleportToPlaceInstance(%d, "%s", Players.LocalPlayer)
+]]):format(game.PlaceId, game.JobId))
+            notify("Server", "Join script copied.", 3)
+        end
+    end,
+})
+
+local creditsBox = Tabs.Credits:AddGroupbox({ Side = "Left", Name = "Credits", IconName = "info" })
+
+creditsBox:AddLabel("Made by Real King", true)
+creditsBox:AddButton({
+    Text = "Copy Discord",
+    Func = function()
+        if setclipboard then
+            setclipboard("zreal_king")
+            notify("Credits", "Discord username copied.", 2)
+        end
+    end,
+})
+
+task.spawn(function()
+    while true do
+        task.wait(0.2)
+        if Toggles.FovLock.Value and Camera then
+            pcall(function()
+                Camera.FieldOfView = Options.CameraFov.Value
+            end)
+        end
+    end
+end)
+
+local menuBox = Tabs["UI Settings"]:AddGroupbox({ Side = "Left", Name = "Menu", IconName = "wrench" })
+
+menuBox:AddToggle("KeybindMenu", {
+    Text = "Keybind menu",
+    Default = Library.KeybindFrame.Visible,
+    Callback = function(value)
+        Library.KeybindFrame.Visible = value
+    end,
+})
+
+menuBox:AddToggle("ShowCursor", {
+    Text = "Custom cursor",
+    Default = Library.ShowCustomCursor,
+    Callback = function(value)
+        Library.ShowCustomCursor = value
+    end,
+})
+
+menuBox:AddToggle("AlwaysOnTop", {
+    Text = "Always on top",
+    Default = Window.AlwaysOnTop,
+    Callback = function(value)
+        Window:SetAlwaysOnTop(value)
+    end,
+})
+
+menuBox:AddDropdown("NotifySide", {
+    Values = { "Left", "Right" },
+    Default = "Right",
+    Text = "Notification side",
+    Callback = function(value)
+        Library:SetNotifySide(value)
+    end,
+})
+
+menuBox:AddDropdown("DpiScale", {
+    Values = { "75%", "100%", "125%", "150%" },
+    Default = "100%",
+    Text = "DPI scale",
+    Callback = function(value)
+        Library:SetDPIScale(tonumber((value:gsub("%%", ""))))
+    end,
+})
+
+menuBox:AddSlider("CornerRadius", {
+    Text = "Corner radius",
+    Default = Library.CornerRadius,
+    Min = 0,
+    Max = 20,
+    Rounding = 0,
+    Callback = function(value)
+        Window:SetCornerRadius(value)
+    end,
+})
+
+menuBox:AddDivider()
+menuBox:AddLabel("Menu key"):AddKeyPicker("MenuKey", {
+    Default = "LeftControl",
+    NoUI = true,
+    Text = "Menu key",
+})
+
+menuBox:AddDivider()
+menuBox:AddButton({
+    Text = "Unload",
+    Func = function()
+        Library:Unload()
+    end,
+})
+
+Library.ToggleKeybind = Options.MenuKey
+
+ThemeManager:SetLibrary(Library)
+SaveManager:SetLibrary(Library)
+
+SaveManager:IgnoreThemeSettings()
+SaveManager:SetIgnoreIndexes({ "MenuKey" })
+
+ThemeManager:SetFolder("KingFfa")
+SaveManager:SetFolder("KingFfa/main")
+
+SaveManager:BuildConfigSection(Tabs["UI Settings"])
+ThemeManager:ApplyToTab(Tabs["UI Settings"])
+
+SaveManager:LoadAutoloadConfig()
+
+Library:AddDraggableLabel("SNIPER BHOP")
+
+Library:OnUnload(function()
+    pcall(function() overlay:Destroy() end)
+    pcall(clearChams)
+    pcall(function() ESP:Toggle(false) end)
+end)
+
+notify("SNIPER BHOP", "version 1.0.0a", 3) -- Made by Real King (zReal_King)
+
