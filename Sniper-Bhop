@@ -789,6 +789,8 @@ fireBox:AddSlider("TriggerDelay", {
 
 fireBox:AddToggle("TriggerHumanize", { Text = "Randomize delay", Default = true })
 
+fireBox:AddToggle("AutoReload", { Text = "Auto reload", Default = true })
+
 local autoPlayReadyAt = 0
 
 fireBox:AddToggle("AutoPlay", {
@@ -955,7 +957,89 @@ local function aimPoint(target)
     return part.Position
 end
 
+local function getAmmoInfo()
+    local char = LP.Character
+    local tool = char and char:FindFirstChildOfClass("Tool")
+    if not tool then return nil end
+
+    local ammo = tonumber(tool:GetAttribute("HudAmmo"))
+    local maxAmmo = tonumber(tool:GetAttribute("HudMaxAmmo"))
+    if ammo == nil then ammo = tonumber(tool:GetAttribute("Ammo")) end
+    if maxAmmo == nil then maxAmmo = tonumber(tool:GetAttribute("MaxAmmo")) end
+
+    if ammo == nil and maxAmmo == nil then return nil end
+
+    ammo = ammo or 0
+    maxAmmo = maxAmmo or ammo
+
+    local reloadStart = tonumber(tool:GetAttribute("HudReloadStart"))
+    local reloadTime = tonumber(tool:GetAttribute("HudReloadTime"))
+    local reloading = reloadStart ~= nil and reloadTime ~= nil and reloadTime > 0
+        and os.clock() < reloadStart + reloadTime + 0.1
+
+    return ammo, maxAmmo, reloading, tool
+end
+
+local function hasAmmo()
+    local char = LP.Character
+    if not char or not char:FindFirstChildOfClass("Tool") then return false end
+    local ammo = getAmmoInfo()
+    if ammo == nil then return true end
+    return ammo > 0
+end
+
+local function sendReloadKey()
+    local vimOk = pcall(function()
+        game:GetService("VirtualInputManager"):SendKeyEvent(true, Enum.KeyCode.R, false, game)
+    end)
+
+    if vimOk then
+        task.delay(0.08, function()
+            pcall(function()
+                game:GetService("VirtualInputManager"):SendKeyEvent(false, Enum.KeyCode.R, false, game)
+            end)
+        end)
+        return
+    end
+
+    local enumOk = pcall(function()
+        keypress(Enum.KeyCode.R)
+    end)
+
+    if enumOk then
+        task.delay(0.08, function()
+            pcall(function() keyrelease(Enum.KeyCode.R) end)
+        end)
+        return
+    end
+
+    if pcall(function() keypress(0x52) end) then
+        task.delay(0.08, function()
+            pcall(function() keyrelease(0x52) end)
+        end)
+    end
+end
+
+task.spawn(function()
+    local lastReloadAttempt = 0
+    while true do
+        task.wait(0.1)
+        pcall(function()
+            if not Toggles.AutoReload.Value then return end
+
+            local ammo, maxAmmo, reloading, tool = getAmmoInfo()
+            if not tool or not ammo or not maxAmmo or maxAmmo <= 0 then return end
+            if ammo > 0 or reloading then return end
+            if os.clock() - lastReloadAttempt < 0.4 then return end
+
+            lastReloadAttempt = os.clock()
+            sendReloadKey()
+        end)
+    end
+end)
+
 local function clickMouse()
+    if not hasAmmo() then return end
     if type(mouse1press) ~= "function" or type(mouse1release) ~= "function" then
         return
     end
@@ -1089,7 +1173,7 @@ RunService.RenderStepped:Connect(function()
             local point, onScreen = Camera:WorldToViewportPoint(target.part.Position)
             local center = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
 
-            if onScreen and (Vector2.new(point.X, point.Y) - center).Magnitude <= 30 then
+            if onScreen and (Vector2.new(point.X, point.Y) - center).Magnitude <= 30 and hasAmmo() then
                 lastTrigger = os.clock()
                 clickMouse()
             end
@@ -1101,7 +1185,7 @@ RunService.RenderStepped:Connect(function()
         local insideViewport = Mouse.X >= 0 and Mouse.Y >= 0
             and Mouse.X <= Camera.ViewportSize.X and Mouse.Y <= Camera.ViewportSize.Y
 
-        if insideViewport then
+        if insideViewport and hasAmmo() then
             local target = enemyFromPart(Mouse.Target)
             if target then
                 lastTrigger = os.clock()
@@ -1400,5 +1484,5 @@ Library:OnUnload(function()
     pcall(function() ESP:Toggle(false) end)
 end)
 
-notify("SNIPER BHOP", "version 1.0.0a", 3) -- Made by Real King (zReal_King)
-
+notify("SNIPER BHOP", "version 1.0.0a", 3)
+-- Made by Real King (zReal_King)
